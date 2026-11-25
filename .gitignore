@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+state/
+logs/
+config.json
+
+# local research notes and data (kept private)
+research/

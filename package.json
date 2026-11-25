@@ -1,0 +1,24 @@
+{
+  "name": "omnibook-taker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Taker bot for Omnibook mainnet beta: scans maker prices, buys contracts priced below a conservative fair value, with built-in money management.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "mock": "node src/main.ts --mode=mock",
+    "paper": "node src/main.ts --mode=paper",
+    "live": "node src/main.ts --mode=live",
+    "check": "node src/main.ts --check --mode=live",
+    "backtest": "node src/backtest/prints.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2"
+  }
+}

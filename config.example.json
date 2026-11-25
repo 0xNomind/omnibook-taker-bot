@@ -1,0 +1,23 @@
+{
+  "scan": {
+    "pricePerSec": 8,
+    "lengthsS": [60, 120, 180, 300, 600, 900, 1800, 3600],
+    "moneyness": [-0.8, -0.4, 0.3, 0.6, 0.9, 1.2, 1.5]
+  },
+  "model": { "volBand": 0.15, "tailFloor": 0.05 },
+  "entry": { "minEdge": 0.03, "minEvPerDollar": 0.05, "minPrice": 0.15, "maxPrice": 0.9 },
+  "risk": {
+    "kellyFraction": 0.25,
+    "maxStakeFracPerTrade": 0.03,
+    "maxContractsPerTrade": 50,
+    "maxOpenRiskFrac": 0.3,
+    "maxSideRiskFrac": 0.2,
+    "maxExpiryBucketRiskFrac": 0.06,
+    "maxTradesPerMin": 6,
+    "maxOrdersPerMin": 20,
+    "dailyLossFrac": 0.2,
+    "maxDrawdownFrac": 0.4
+  },
+  "paper": { "startingUsd": 100 },
+  "mock": { "startingUsd": 100 }
+}
