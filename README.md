@@ -77,6 +77,11 @@ cap.
 **Resetting a halt.** The bot logs `HALT` with the reason and saves it in `state/<mode>-state.json` under
 `bankroll.halted`. When you've looked into it, stop the bot, set `"halted": null` and start it again.
 
+**Turning the halts off.** Set `"risk": { "neverHalt": true }` in `config.json` (or start with `--never-halt`) and
+the bot never stops on its own: the drawdown halt, the calibration halt and the daily loss stop only log
+`BREAKER_IGNORED` (once each time they cross their limit), and a halt saved by an earlier run is cleared at startup
+(`HALT_CLEARED`). Everything else in the table above still applies. The STATUS line shows `"halts":"off"`.
+
 ## Quick start
 
 **Requirements:** Node.js 22.18 or newer. Running the bot needs no `npm install`; that's only for `npm run typecheck`.

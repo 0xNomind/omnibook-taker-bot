@@ -16,7 +16,8 @@
     "maxTradesPerMin": 6,
     "maxOrdersPerMin": 20,
     "dailyLossFrac": 0.2,
-    "maxDrawdownFrac": 0.4
+    "maxDrawdownFrac": 0.4,
+    "neverHalt": false
   },
   "paper": { "startingUsd": 100 },
   "mock": { "startingUsd": 100 }

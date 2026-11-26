@@ -6,6 +6,7 @@
 //  Breakers: daily loss stop (exchange profit_today vs the day's starting equity, resets 00:00 UTC),
 //            max drawdown from peak equity (persisted; needs a manual reset), model calibration (outcomes
 //            significantly worse than the probabilities we traded on; persisted), minimum equity, trade rate.
+//            With `neverHalt` the drawdown, calibration and daily-loss breakers only report (takeBreaches()).
 import type { AccountSnapshot } from '../exchange/types.ts';
 import type { Opportunity } from '../strategy/decide.ts';
 
@@ -29,6 +30,9 @@ export interface RiskParams {
   calibrationWindow: number;
   calibrationMinTrades: number;
   calibrationHaltZ: number;
+  /** Never stop trading: the drawdown and calibration breakers never set `halted` and the daily loss stop never
+   *  blocks. Each one is reported once per crossing through takeBreaches() instead. Sizing caps and rates still apply. */
+  neverHalt?: boolean;
 }
 
 export interface Exposure {
@@ -71,6 +75,9 @@ export class Bankroll {
   private readonly tradeTimes: number[] = [];
   private readonly orderTimes: number[] = [];
   private readonly lastByContract = new Map<string, number>();
+  /** breakers currently past their limit but ignored (neverHalt), and the crossings not yet reported */
+  private readonly breached = new Set<string>();
+  private readonly newBreaches: Halt[] = [];
 
   constructor(p: RiskParams, s: BankrollState) {
     this.p = p;
@@ -93,15 +100,37 @@ export class Bankroll {
     this.utcDay = a.utc_day;
     this.known = true;
     if (this.equityMicro > this.peakEquityMicro) this.peakEquityMicro = this.equityMicro;
-    if (!this.halted && this.peakEquityMicro > 0 && this.equityMicro <= (1 - this.p.maxDrawdownFrac) * this.peakEquityMicro) {
-      this.halted = {
-        reason: 'max_drawdown',
-        at: new Date().toISOString(),
-        detail: `equity ${(this.equityMicro / 1e6).toFixed(2)} <= ${(100 * (1 - this.p.maxDrawdownFrac)).toFixed(0)}% of peak ${(this.peakEquityMicro / 1e6).toFixed(2)}`,
-      };
-      return 'halted';
-    }
+    const at = new Date().toISOString();
+    const dd = this.peakEquityMicro > 0 && this.equityMicro <= (1 - this.p.maxDrawdownFrac) * this.peakEquityMicro;
+    if (this.trip(dd, 'max_drawdown', at,
+      `equity ${(this.equityMicro / 1e6).toFixed(2)} <= ${(100 * (1 - this.p.maxDrawdownFrac)).toFixed(0)}% of peak ${(this.peakEquityMicro / 1e6).toFixed(2)}`)) return 'halted';
+    if (this.p.neverHalt) this.note(this.dailyLossHit(), 'daily_loss_stop', at,
+      `profit today ${(this.profitTodayMicro / 1e6).toFixed(2)} <= -${(100 * this.p.dailyLossFrac).toFixed(0)}% of day start ${(this.dayStartEquityMicro() / 1e6).toFixed(2)}`);
     return rolled ? 'day_rolled' : 'ok';
+  }
+
+  /** A breaker fired (`on`): halt trading, or with neverHalt only report it. Returns true when this call halted. */
+  private trip(on: boolean, reason: string, at: string, detail: string): boolean {
+    if (this.p.neverHalt) { this.note(on, reason, at, detail); return false; }
+    if (!on || this.halted) return false;
+    this.halted = { reason, at, detail };
+    return true;
+  }
+
+  /** Remember a breaker past its limit; it is reported once until it comes back under the limit. */
+  private note(on: boolean, reason: string, at: string, detail: string): void {
+    if (!on) { this.breached.delete(reason); return; }
+    if (this.breached.has(reason)) return;
+    this.breached.add(reason);
+    this.newBreaches.push({ reason, at, detail });
+  }
+
+  /** Breakers that crossed their limit but were ignored because of neverHalt, since the last call. */
+  takeBreaches(): Halt[] { return this.newBreaches.splice(0); }
+
+  private dailyLossHit(): boolean {
+    const start = this.dayStartEquityMicro();
+    return start > 0 && this.profitTodayMicro <= -this.p.dailyLossFrac * start;
   }
 
   dayStartEquityMicro(): number { return this.equityMicro - this.profitTodayMicro; }
@@ -112,8 +141,7 @@ export class Bankroll {
     if (!this.known) out.push('account_unknown');
     if (this.halted) out.push(`halted:${this.halted.reason}`);
     if (this.equityMicro < this.p.minEquityUsd * 1e6) out.push('equity_below_min');
-    const start = this.dayStartEquityMicro();
-    if (start > 0 && this.profitTodayMicro <= -this.p.dailyLossFrac * start) out.push('daily_loss_stop');
+    if (!this.p.neverHalt && this.dailyLossHit()) out.push('daily_loss_stop');
     while (this.tradeTimes.length && now - this.tradeTimes[0] > 60_000) this.tradeTimes.shift();
     while (this.orderTimes.length && now - this.orderTimes[0] > 60_000) this.orderTimes.shift();
     if (this.tradeTimes.length >= this.p.maxTradesPerMin) out.push('trade_rate');
@@ -213,11 +241,8 @@ export class Bankroll {
     this.calib.push({ q, win: win ? 1 : 0, at: now });
     if (this.calib.length > this.p.calibrationWindow * 2) this.calib.splice(0, this.calib.length - this.p.calibrationWindow * 2);
     const z = this.calibrationZ();
-    if (!this.halted && z !== null && z < -this.p.calibrationHaltZ) {
-      this.halted = { reason: 'calibration', at: new Date(now).toISOString(), detail: `outcomes ${z.toFixed(2)} sd below the probabilities traded on` };
-      return true;
-    }
-    return false;
+    return this.trip(z !== null && z < -this.p.calibrationHaltZ, 'calibration', new Date(now).toISOString(),
+      `outcomes ${z?.toFixed(2)} sd below the probabilities traded on`);
   }
 
   /** z-score of (wins - sum q) over the recent window; null until enough trades. Positive = beating our estimates. */

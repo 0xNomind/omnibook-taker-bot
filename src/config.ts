@@ -21,7 +21,7 @@ export interface Config {
     maxOpenRiskFrac: number; maxSideRiskFrac: number; maxExpiryBucketRiskFrac: number; expiryBucketS: number;
     maxTradesPerMin: number; maxOrdersPerMin: number; sameContractCooldownS: number; cashReserveFrac: number;
     dailyLossFrac: number; maxDrawdownFrac: number; minEquityUsd: number;
-    calibrationWindow: number; calibrationMinTrades: number; calibrationHaltZ: number;
+    calibrationWindow: number; calibrationMinTrades: number; calibrationHaltZ: number; neverHalt: boolean;
     movePauseWindowS: number; movePauseZ: number; movePauseS: number;
   };
   ops: { stateDir: string; logDir: string; statusEveryS: number; accountPollS: number; positionsPollS: number; settlementPollS: number; consoleLevel: 'debug' | 'info' | 'warn' };
@@ -67,6 +67,7 @@ export const DEFAULTS: Omit<Config, 'mode' | 'apiKey' | 'durationS' | 'checkOnly
     maxDrawdownFrac: 0.40,        // halt (manual reset) after a 40% drawdown from peak equity
     minEquityUsd: 1,
     calibrationWindow: 80, calibrationMinTrades: 25, calibrationHaltZ: 3.0,
+    neverHalt: false,             // true: drawdown/calibration halts and the daily loss stop only log a warning, trading goes on
     // pause new orders for movePauseS after the price range over movePauseWindowS exceeds movePauseZ slow-vol sd
     movePauseWindowS: 30, movePauseZ: 3.0, movePauseS: 60,
   },
@@ -110,6 +111,8 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Con
   };
   if (env.OMNIBOOK_API_BASE) cfg.api.base = env.OMNIBOOK_API_BASE;
   if (flag(argv, 'sim-spot') === 'true') cfg.mock.simSpot = true;
+  const neverHalt = flag(argv, 'never-halt');
+  if (neverHalt !== undefined) cfg.risk.neverHalt = neverHalt === 'true';
   validate(cfg);
   return cfg;
 }
@@ -141,6 +144,7 @@ export function validate(c: Config): void {
   if (!(r.movePauseWindowS >= 5 && r.movePauseWindowS <= 300)) bad.push('risk.movePauseWindowS must be in [5, 300]');
   if (!(r.movePauseZ > 0)) bad.push('risk.movePauseZ must be > 0');
   if (!(r.movePauseS >= 0)) bad.push('risk.movePauseS must be >= 0');
+  if (typeof r.neverHalt !== 'boolean') bad.push('risk.neverHalt must be true or false');
   const v = c.vol;
   if (!(v.vfastHalfLifeS > 0 && v.vfastHalfLifeS < v.fastHalfLifeS && v.fastHalfLifeS < v.slowHalfLifeS)) bad.push('vol half-lives must satisfy 0 < vfast < fast < slow');
   if (!(v.burstReversionS > 0)) bad.push('vol.burstReversionS must be > 0');

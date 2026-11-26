@@ -157,6 +157,7 @@ async function main(): Promise<void> {
     kelly: r.kellyFraction, stake_per_trade: `${100 * r.maxStakeFracPerTrade}%`, open_risk: `${100 * r.maxOpenRiskFrac}%`,
     per_side: `${100 * r.maxSideRiskFrac}%`, expiry_cluster: `${100 * r.maxExpiryBucketRiskFrac}%`, daily_stop: `-${100 * r.dailyLossFrac}%`,
     drawdown_halt: `-${100 * r.maxDrawdownFrac}%`, trades_per_min: r.maxTradesPerMin,
+    halts: r.neverHalt ? 'OFF (neverHalt): breakers only log BREAKER_IGNORED' : 'on',
     entry: `edge >= ${cfg.entry.minEdge} vs conservative fair, price ${cfg.entry.minPrice}-${cfg.entry.maxPrice}`,
   });
 

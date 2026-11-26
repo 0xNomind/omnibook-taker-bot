@@ -144,6 +144,33 @@ test('calibration breaker trips when outcomes are far below the probabilities tr
   assert.ok((ok.calibrationZ() ?? -9) > -1);
 });
 
+test('neverHalt: calibration and drawdown breakers report once per crossing but never halt', () => {
+  const b = new Bankroll({ ...P, neverHalt: true }, { peakEquityMicro: 0, halted: null, calib: [] });
+  b.updateAccount(acct(100));
+  for (let i = 0; i < 40; i++) assert.equal(b.recordOutcome(0.8, i % 3 === 0), false); // would have tripped
+  assert.equal(b.halted, null);
+  assert.ok((b.calibrationZ() ?? 0) < -3);
+  assert.deepEqual(b.takeBreaches().map((x) => x.reason), ['calibration'], 'reported once while it stays past the limit');
+  for (let i = 0; i < 80; i++) b.recordOutcome(0.8, i % 5 !== 0); // back to calibrated
+  assert.deepEqual(b.takeBreaches(), []);
+  for (let i = 0; i < 40; i++) b.recordOutcome(0.8, i % 3 === 0); // crosses again
+  assert.deepEqual(b.takeBreaches().map((x) => x.reason), ['calibration'], 'reported again on a new crossing');
+
+  assert.equal(b.updateAccount(acct(59.9)), 'ok'); // 40% drawdown from the 100 peak
+  assert.equal(b.halted, null);
+  assert.deepEqual(b.takeBreaches().map((x) => x.reason), ['max_drawdown']);
+  assert.deepEqual(b.blockers(), []);
+});
+
+test('neverHalt: the daily loss stop only reports, it does not block', () => {
+  const b = new Bankroll({ ...P, neverHalt: true }, { peakEquityMicro: 0, halted: null, calib: [] });
+  b.updateAccount(acct(79, 0, -21));
+  assert.ok(!b.blockers().includes('daily_loss_stop'));
+  assert.deepEqual(b.takeBreaches().map((x) => x.reason), ['daily_loss_stop']);
+  b.updateAccount(acct(78, 0, -22));
+  assert.deepEqual(b.takeBreaches(), [], 'not repeated while still past the limit');
+});
+
 test('sync keeps very recent local fills the exchange has not listed yet', () => {
   const b = fresh();
   b.updateAccount(acct(100));

@@ -61,7 +61,11 @@ export class Bot {
   async run(): Promise<string | null> {
     const { cfg, log } = this.d;
     this.running = true;
-    if (this.bank.halted) log.error('HALTED_FROM_PREVIOUS_RUN', { ...this.bank.halted, fix: `delete "halted" in ${cfg.ops.stateDir}/${cfg.mode}-state.json after reviewing` });
+    if (this.bank.halted && cfg.risk.neverHalt) {
+      log.warn('HALT_CLEARED', { ...this.bank.halted, why: 'risk.neverHalt is on' });
+      this.bank.halted = null;
+      this.persist(true);
+    } else if (this.bank.halted) log.error('HALTED_FROM_PREVIOUS_RUN', { ...this.bank.halted, fix: `delete "halted" in ${cfg.ops.stateDir}/${cfg.mode}-state.json after reviewing` });
     await this.guard('account', () => this.syncAccount());
     await this.guard('positions', () => this.syncPositions());
     await this.guard('market', () => this.checkMarket());
@@ -317,6 +321,7 @@ export class Bot {
     const a = await this.d.broker.account();
     const r = this.bank.updateAccount(a);
     if (r === 'halted') this.d.log.error('HALT', { ...this.bank.halted });
+    this.logBreaches();
     if (r === 'day_rolled') this.d.log.info('utc_day_rolled', { utc_day: a.utc_day, equity_usd: usd(this.bank.equityMicro) });
     this.persist();
   }
@@ -380,6 +385,11 @@ export class Bot {
     if (s.outcome !== 'no_result' && this.bank.recordOutcome(rec.qCons, s.outcome === 'win')) {
       log.error('HALT', { ...this.bank.halted });
     }
+    this.logBreaches();
+  }
+
+  private logBreaches(): void {
+    for (const b of this.bank.takeBreaches()) this.d.log.warn('BREAKER_IGNORED', { ...b, why: 'risk.neverHalt is on, still trading' });
   }
 
   private async checkMarket(): Promise<void> {
@@ -411,6 +421,7 @@ export class Bot {
       spot: feed.last()?.p, vol: Object.fromEntries(Object.entries(vol.snapshot()).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])),
       sigma_1m: +vol.sigmaFor(60).toFixed(3), range_z: rz === null ? '-' : +rz.toFixed(2),
       blocked: this.scanBlock() ?? (this.bank.blockers().join(',') || 'no'),
+      ...(cfg.risk.neverHalt ? { halts: 'off' } : {}),
     });
     log.debug('scan_detail', { reasons: this.reasons, top: this.scanner.top(6) });
   }
