@@ -15,7 +15,13 @@ export interface Config {
   };
   vol: VolConfig;
   model: { volBand: number; tailFloor: number };
-  entry: { minEdge: number; minEvPerDollar: number; minPrice: number; maxPrice: number };
+  entry: {
+    minEdge: number; minEvPerDollar: number; minPrice: number; maxPrice: number;
+    /** drop a quote older than this when it is about to be traded (ms) */
+    maxQuoteAgeMs: number;
+    /** the latest spot trade used for the pre-order re-check must be at most this old, by exchange trade time (ms) */
+    maxRecheckSpotAgeMs: number;
+  };
   risk: {
     kellyFraction: number; maxStakeFracPerTrade: number; maxContractsPerTrade: number;
     maxOpenRiskFrac: number; maxSideRiskFrac: number; maxExpiryBucketRiskFrac: number; expiryBucketS: number;
@@ -50,7 +56,7 @@ export const DEFAULTS: Omit<Config, 'mode' | 'apiKey' | 'durationS' | 'checkOnly
     burstReversionS: 120, floor: 0.15, cap: 3.0, maxAbsRet1s: 0.005,
   },
   model: { volBand: 0.15, tailFloor: 0.05 },
-  entry: { minEdge: 0.03, minEvPerDollar: 0.05, minPrice: 0.15, maxPrice: 0.9 },
+  entry: { minEdge: 0.03, minEvPerDollar: 0.05, minPrice: 0.15, maxPrice: 0.9, maxQuoteAgeMs: 1000, maxRecheckSpotAgeMs: 1000 },
   risk: {
     kellyFraction: 0.25,          // quarter Kelly on the conservative win probability
     maxStakeFracPerTrade: 0.03,   // premium per trade <= 3% of equity
@@ -132,6 +138,8 @@ export function validate(c: Config): void {
   if (!(c.model.tailFloor >= 0 && c.model.tailFloor < 0.5)) bad.push('model.tailFloor must be in [0, 0.5)');
   if (!(c.entry.minEdge > 0)) bad.push('entry.minEdge must be > 0');
   if (!(c.entry.minPrice >= 0.001 && c.entry.maxPrice <= 0.999 && c.entry.minPrice < c.entry.maxPrice)) bad.push('entry.minPrice/maxPrice must satisfy 0.001 <= min < max <= 0.999');
+  if (!(c.entry.maxQuoteAgeMs >= 100 && c.entry.maxQuoteAgeMs <= 10_000)) bad.push('entry.maxQuoteAgeMs must be in [100, 10000]');
+  if (!(c.entry.maxRecheckSpotAgeMs >= 100 && c.entry.maxRecheckSpotAgeMs <= 10_000)) bad.push('entry.maxRecheckSpotAgeMs must be in [100, 10000]');
   const r = c.risk;
   frac(r.kellyFraction, 'risk.kellyFraction'); frac(r.maxStakeFracPerTrade, 'risk.maxStakeFracPerTrade');
   frac(r.maxOpenRiskFrac, 'risk.maxOpenRiskFrac'); frac(r.maxSideRiskFrac, 'risk.maxSideRiskFrac');

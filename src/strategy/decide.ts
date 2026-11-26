@@ -83,3 +83,26 @@ export function evaluate(o: Observation, p: EntryParams): Verdict {
     },
   };
 }
+
+/**
+ * Re-check an opportunity against the latest spot, just before the order goes out. The observation's spot was read
+ * before the price request, so by now it can be seconds old; makers price off the live spot, so a quote that looks
+ * cheap against a stale spot is usually one the market has already moved through. We recompute the fair value at
+ * spot `S`, require the same entry margins against the quoted best ask, and only ever lower the limit (the quote's
+ * levels were only checked up to the old limit).
+ */
+export function recheck(opp: Opportunity, S: number, p: EntryParams): Verdict {
+  const { q, qCons } = fairValue(S, opp.K, opp.sigma, opp.lengthS, opp.up, p.volBand, p.tailFloor);
+  if (!Number.isFinite(qCons)) return { opp: null, reason: 'bad_fair', edge: null };
+  const price = opp.best / 1000;
+  const edge = qCons - price;
+  if (edge < p.minEdge) return { opp: null, reason: 'edge_below_min', edge };
+  const ev = edge / price;
+  if (ev < p.minEvPerDollar) return { opp: null, reason: 'ev_below_min', edge };
+  const limit = Math.min(opp.limit, Math.floor(1000 * (qCons - p.minEdge) + 1e-9));
+  if (limit < opp.best) return { opp: null, reason: 'limit_below_best', edge };
+  const levels = opp.levels.filter((l) => l.price <= limit);
+  const availAtLimit = levels.reduce((s, l) => s + l.size, 0);
+  if (availAtLimit < 1) return { opp: null, reason: 'no_size_at_limit', edge };
+  return { reason: 'ok', edge, opp: { ...opp, S, q, qCons, edge, evPerDollar: ev, limit, levels, availAtLimit } };
+}

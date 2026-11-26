@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, type EntryParams, type Observation } from '../src/strategy/decide.ts';
+import { evaluate, recheck, type EntryParams, type Observation } from '../src/strategy/decide.ts';
 import { fairValue } from '../src/model/pricing.ts';
 
 const E: EntryParams = { minEdge: 0.03, minEvPerDollar: 0.05, minPrice: 0.15, maxPrice: 0.9, volBand: 0.15, tailFloor: 0.05 };
@@ -33,4 +33,54 @@ test('accepts a mispriced ask; limit keeps minEdge for every level we can hit', 
   assert.ok(v.opp.levels.every((l) => l.price <= lim));
   assert.equal(v.opp.availAtLimit, 13);
   assert.ok(Math.abs(v.opp.edge - (fv.qCons - cheap / 1000)) < 1e-12);
+});
+
+test('recheck: unchanged spot keeps the opportunity as is', () => {
+  const cheap = Math.floor(1000 * (fv.qCons - 0.08));
+  const v = evaluate(obs({ price: cheap, available_size: 3 }, [{ price: cheap, size: 3 }, { price: cheap + 30, size: 10 }]), E);
+  assert.ok(v.opp);
+  const r = recheck(v.opp, S, E);
+  assert.equal(r.reason, 'ok');
+  assert.ok(r.opp);
+  assert.equal(r.opp.limit, v.opp.limit);
+  assert.equal(r.opp.availAtLimit, v.opp.availAtLimit);
+  assert.ok(Math.abs(r.opp.qCons - v.opp.qCons) < 1e-12);
+});
+
+test('recheck: spot moved against us since the scan, so the apparent edge is gone and we skip', () => {
+  const cheap = Math.floor(1000 * (fv.qCons - 0.06));
+  const v = evaluate(obs({ price: cheap, available_size: 5 }), E);
+  assert.ok(v.opp);
+  // Up bet: spot falls toward the strike (60000 -> 59970, strike 59950)
+  const r = recheck(v.opp, 59970, E);
+  assert.equal(r.opp, null);
+  assert.equal(r.reason, 'edge_below_min');
+  assert.ok(r.edge !== null && r.edge < E.minEdge);
+});
+
+test('recheck: a smaller adverse move keeps the trade but lowers the limit and drops levels above it', () => {
+  const cheap = Math.floor(1000 * (fv.qCons - 0.12));
+  const v = evaluate(obs({ price: cheap, available_size: 2 }, [{ price: cheap, size: 2 }, { price: cheap + 80, size: 10 }]), E);
+  assert.ok(v.opp);
+  assert.equal(v.opp.availAtLimit, 12);
+  const S2 = 59985;
+  const r = recheck(v.opp, S2, E);
+  assert.equal(r.reason, 'ok');
+  assert.ok(r.opp);
+  const fv2 = fairValue(S2, K, sigma, L, true, E.volBand, E.tailFloor);
+  assert.equal(r.opp.limit, Math.floor(1000 * (fv2.qCons - E.minEdge) + 1e-9));
+  assert.ok(r.opp.limit < v.opp.limit);
+  assert.equal(r.opp.availAtLimit, 2);
+  assert.equal(r.opp.S, S2);
+});
+
+test('recheck: spot moved in our favour never raises the limit above the scanned one', () => {
+  const cheap = Math.floor(1000 * (fv.qCons - 0.05));
+  const v = evaluate(obs({ price: cheap, available_size: 5 }), E);
+  assert.ok(v.opp);
+  const r = recheck(v.opp, 60040, E);
+  assert.equal(r.reason, 'ok');
+  assert.ok(r.opp);
+  assert.equal(r.opp.limit, v.opp.limit);
+  assert.ok(r.opp.qCons > v.opp.qCons);
 });

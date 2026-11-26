@@ -8,7 +8,7 @@ import type { SpotFeed } from './market/feeds.ts';
 import type { VolModel } from './market/vol.ts';
 import type { Broker } from './broker/broker.ts';
 import { Bankroll } from './risk/bankroll.ts';
-import { evaluate, type EntryParams, type Opportunity } from './strategy/decide.ts';
+import { evaluate, recheck, type EntryParams, type Opportunity } from './strategy/decide.ts';
 import { Scanner, type Cell } from './strategy/scanner.ts';
 import type { OurFill, Pending, PersistedState, StateStore } from './state.ts';
 import { sleep } from './util/async.ts';
@@ -227,19 +227,29 @@ export class Bot {
     return run;
   }
 
-  private async doTrade(opp: Opportunity): Promise<void> {
-    const { log, broker, cfg } = this.d;
+  private async doTrade(seen: Opportunity): Promise<void> {
+    const { log, broker, cfg, feed } = this.d;
     if (!this.running) return;
     const now = Date.now();
-    const key = contractKey(opp.contract);
+    const key = contractKey(seen.contract);
     const skip = (why: string, extra: Record<string, unknown> = {}) => {
       this.n.skipped++;
-      log.debug('trade_skipped', { why, contract: key, edge: +opp.edge.toFixed(4), ...extra });
+      this.reasons[`skip:${why}`] = (this.reasons[`skip:${why}`] ?? 0) + 1;
+      log.debug('trade_skipped', { why, contract: key, edge: +seen.edge.toFixed(4), ...extra });
     };
-    if (now - opp.at > 2500) return skip('stale_observation');
+    if (now - seen.at > cfg.entry.maxQuoteAgeMs) return skip('stale_observation', { age_ms: now - seen.at });
     if (this.inMovePause(now)) return skip('move_pause');
     const blockers = this.bank.blockers(now);
     if (blockers.length) return skip(blockers.join(','));
+
+    // Re-price at the latest spot: the scan's spot predates the price request, and makers quote off the live one.
+    const spot = feed.last();
+    if (!spot || now - spot.t > cfg.entry.maxRecheckSpotAgeMs) return skip('spot_not_fresh', { spot_age_ms: spot ? now - spot.t : null });
+    const re = recheck(seen, spot.p, this.entry);
+    if (!re.opp) {
+      return skip(`recheck_${re.reason}`, { S_scan: seen.S, S_now: spot.p, edge_now: re.edge === null ? null : +re.edge.toFixed(4) });
+    }
+    const opp = re.opp;
     const sz = this.bank.size(opp, key, now);
     if (sz.n < 1) return skip(`size:${sz.binding}`, { caps: sz.caps });
 
@@ -257,6 +267,7 @@ export class Bot {
     log.info('order', {
       contract: key, size: sz.n, limit: opp.limit, best: opp.best, qCons: +opp.qCons.toFixed(4), q: +opp.q.toFixed(4),
       edge: +opp.edge.toFixed(4), sigma: +opp.sigma.toFixed(3), S: opp.S, binding: sz.binding, mode: cfg.mode,
+      S_scan: seen.S, edge_scan: +seen.edge.toFixed(4), quote_age_ms: now - seen.at,
     });
 
     let resolved = true;

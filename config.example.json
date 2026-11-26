@@ -5,7 +5,7 @@
     "moneyness": [-0.8, -0.4, 0.3, 0.6, 0.9, 1.2, 1.5]
   },
   "model": { "volBand": 0.15, "tailFloor": 0.05 },
-  "entry": { "minEdge": 0.03, "minEvPerDollar": 0.05, "minPrice": 0.15, "maxPrice": 0.9 },
+  "entry": { "minEdge": 0.03, "minEvPerDollar": 0.05, "minPrice": 0.15, "maxPrice": 0.9, "maxQuoteAgeMs": 1000, "maxRecheckSpotAgeMs": 1000 },
   "risk": {
     "kellyFraction": 0.25,
     "maxStakeFracPerTrade": 0.03,
